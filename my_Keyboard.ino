@@ -1,24 +1,7 @@
-#include <LiquidCrystal_I2C.h>
+#include "Furnace.h" 
 
-#include <Keypad.h>  // подключаем библиотеку для управление клавиатурой
+Furnace furnace(); // Стандартная печь
 
-const byte ROWS = 4;           // число строк у нашей клавиатуры
-const byte COLS = 4;           // число столбцов у нашей клавиатуры
-char hexaKeys[ROWS][COLS] = {  // здесь мы располагаем названия наших клавиш, как на клавиатуре,для удобства пользования
-  { ' ', '1', '2', '3' },
-  { '^', '4', '5', '6' },
-  { '|', '7', '8', '9' },
-  { ' ', 'D', '0', 'E' }
-};
-
-// создаём собственный символ градуса
-byte degreeSymbol[] = { B00111, B00101, B00111, B00000, B00000, B00000, B00000, B00000 };
-
-byte rowPins[ROWS] = { 5, 4, 3, 2 };  //к каким выводам подключаем управление строками
-byte colPins[COLS] = { 6, 7, 8, 9 };  //к каким выводам подключаем управление столбцами
-
-// передаем все эти данные библиотеке:
-Keypad customKeypad = Keypad(makeKeymap(hexaKeys), rowPins, colPins, ROWS, COLS);
 
 // ------------------------------ПАРАМЕТРЫ ПЕЧИ------------------------------------------------------------------
 // Максимальная температура нагрева печи
@@ -28,53 +11,32 @@ const unsigned int MAX_TIME = 999;  // min
 // Временной интервал
 const long INTERVAL = 1000;  // ms
 // --------------------------------------------------------------------------------------------------------------
-// ------------------------------ПЕРЕЧИСЛЕНИЯ--------------------------------------------------------------------
-// Все стадии печи
-enum InputStage {
-  STAGE_START_SCREEN,
-  STAGE_TEMPERATURE,
-  STAGE_TIME,
-  STAGE_COUNTDOWN,
-  STAGE_END
-};
-// Все возможные временные ограничения
-enum TimeState {
-  MINUTES = 0,
-  HOURS = 1
-};
-// --------------------------------------------------------------------------------------------------------------
+
 // ------------------------------СОСТОЯНИЕ ПЕЧИ------------------------------------------------------------------
-struct FurnaceState {
-  InputStage stage = STAGE_START_SCREEN;
-  TimeState timeState = MINUTES;
-  bool isEditingStarted = false;
+// struct FurnaceState {
+//   InputStage stage = STAGE_START_SCREEN;
+//   TimeState timeState = MINUTES;
+//   bool isEditingStarted = false;
 
-  // Температура печи в текущий момент
-  unsigned int temperature = 0;
-  String timeInput = "";
-  long timeMinutes = 0;
-  long timer = 0;
+//   // Температура печи в текущий момент
+//   unsigned int temperature = 0;
+//   String timeInput = "";
+//   long timeMinutes = 0;
+//   long timer = 0;
 
-  int hrCursorColumn = 4;  // для красивого отображения часов
+//   int hrCursorColumn = 4;  // для красивого отображения часов
 
-  bool isPaused = false;
-};
+//   bool isPaused = false;
+// };
 // --------------------------------------------------------------------------------------------------------------
-
-// // Вывод строки
-String inputBuffer = "";
-
-// Обознаечние для часов и минут пойдут в отображение
-const String TIME_INTERVALS[] = { "min", " hr" };
 
 // Неблокирующий отсчёт времени
 unsigned long timeMillisPrevious = 0;
 unsigned long timeMillisCurrent = 0;
-// const long interval = 1000;
 
 // -------------------------------------------------НАСТРОЙКА-----------------------------------------------------
-LiquidCrystal_I2C lcd(0x27, 16, 2);  // устанавливаем дисплей
-FurnaceState furnaceState;
+
+// FurnaceState furnaceState;
 void setup() {
   lcd.begin(16, 2);
   lcd.createChar(0, degreeSymbol);
@@ -91,8 +53,7 @@ void setup() {
 void loop() {
   char customKey = customKeypad.getKey();  // записывем нажатый символ
   if (customKey) {
-    Serial.println("\"" + String(customKey) + "\" is pressed");
-    Serial.println("Buffer is \"" + inputBuffer + "\"");
+    Serial.println("\"" + String(customKey) + "\" is pressed" + "Buffer is \"" + inputBuffer + "\"");
     if (furnaceState.isEditingStarted == false) {
       lcd.clear();
       lcd.setCursor(14, 0);
@@ -105,10 +66,10 @@ void loop() {
       furnaceState.isEditingStarted = true;
     }
     if (customKey == '^') {
-      String stateTime = furnaceState.timeInput;  // Временная переменная температуры, показывающая на текущее состояние печи
-      if ((int) furnaceState.timeState == 1) {     //hr
+      String stateTime = furnaceState.timeInput;  // Временная переменная температуры, показывающая текущее состояние печи
+      if ((int) furnaceState.timeState == 1) {    // hr
         lcd.setCursor(13, 1);
-        furnaceState.timeState = 0;
+        furnaceState.timeState = TimeState(MINUTES);
         lcd.print(TIME_INTERVALS[(int)furnaceState.timeState]);  // min/hr в зависимости от установленного интервала
         lcd.setCursor(0, 1);
         if (stateTime == "") {
@@ -121,7 +82,7 @@ void loop() {
         }
       } else {  // min
         lcd.setCursor(13, 1);
-        furnaceState.timeState = 1;
+        furnaceState.timeState = TimeState(HOURS);
         lcd.print(TIME_INTERVALS[(int)furnaceState.timeState]);  // min/hr в зависимости от установленного интервала
         lcd.setCursor(0, 1);
         if (stateTime == "") {
@@ -136,11 +97,11 @@ void loop() {
     } else if (customKey == '|') {
       if ((int)furnaceState.timeState == 0) {
         lcd.setCursor(13, 1);
-        furnaceState.timeState = 1;
+        furnaceState.timeState = TimeState(HOURS);
         lcd.print(TIME_INTERVALS[(int)furnaceState.timeState]);  // min/hr в зависимости от установленного интервала
       } else {
         lcd.setCursor(13, 1);
-        furnaceState.timeState = 0;
+        furnaceState.timeState = TimeState(MINUTES);
         lcd.print(TIME_INTERVALS[(int)furnaceState.timeState]);  // min/hr в зависимости от установленного интервала
       }
     }
@@ -186,7 +147,7 @@ void loop() {
     switcher(customKey);
     displayTime(furnaceState.timeMinutes, customKey);
   } else if (customKey == 'E' && furnaceState.stage == STAGE_TIME && furnaceState.timeInput != "") {
-    int minutes = 0;
+    //int minutes = 0;
     if ((int)furnaceState.timeState == 0) {  // min
       furnaceState.timeMinutes = furnaceState.timeInput.toInt();
     } else {  // hr
@@ -277,52 +238,4 @@ void displayTime(int timeState, char customKey) {
       }
       break;
   }
-}
-
-unsigned long transferToMillis(unsigned int time) {
-  if ((int) furnaceState.timeState == 0) {
-    return time * (long(60) * long(1000));
-  } else if ((int) furnaceState.timeState == 1) {
-    return time * long(60) * long(60) * long(1000);
-  }
-}
-
-String transferToHours(String minutes) {
-  int _minutes = minutes.toInt();
-  int _hours = _minutes / 60;
-  String hours = "";
-  _minutes = _minutes - _hours * 60;
-  if (_minutes < 10) {
-    minutes = "0" + String(_minutes);
-  } else {
-    minutes = String(_minutes);
-  }
-  if (_hours < 10) {
-    hours = "0" + String(_hours);
-  } else {
-    hours = String(_hours);
-  }
-  return hours + ":" + minutes;
-}
-
-String transferToMinutes(String hours) {
-  int _hours = 0;
-  int _minutes = hours.toInt();
-  if (hours.length() > 2) {
-
-    _hours = hours.substring(0, hours.length() - 2).toInt();
-    //Serial.println("STROKE = " + hours);
-    _minutes = hours.substring(hours.length() - 2).toInt();
-  }
-  //Serial.println("Hrs = " + String(_hours) + "; Min = " + String(_minutes));
-  _minutes = _hours * 60 + _minutes;
-  return String(_minutes);
-}
-
-String invert(String inputBuffer) {
-  String answ = "";
-  for (char a : inputBuffer) {
-    answ += a;
-  }
-  return answ;
 }

@@ -1,7 +1,5 @@
 #pragma once
 #include "Arduino.h"
-#include <Keypad.h>
-#include <LiquidCrystal_I2C.h>
 #include "params.h"
 
 //-------------------ПАРАМЕТРЫ ДАТЧИКОВ И УСТРОЙСТВ В PARAMS.H----------------------------------------

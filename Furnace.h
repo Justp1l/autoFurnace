@@ -7,31 +7,44 @@ enum InputStage {
   STAGE_START_SCREEN,
   STAGE_TEMPERATURE,
   STAGE_TIME,
+  STAGE_HEATING,
   STAGE_COUNTDOWN,
+  STAGE_PAUSE,
   STAGE_END
 };
+String stateToString(InputStage state);
 //-----------------------------------------------------------------------
 
 //-------------------ПЕЧЬ------------------------------------------------
 class Furnace {
 private:
   //=================ПАРАМЕТРЫ===========================================
-  // Температура заданная программой
-  unsigned int temperature = 0;
-  // Время заданное программой
-  String time = "";
-  // Максимальная температура нагрева печи
-  unsigned int _maxTemperature;  // C
-  // Максимальное время программы
-  unsigned int _maxTime;  // min
+
+  /*                                Основные параметры                                  */
+  // Температура заданная программой             
+  unsigned int program_temperature = 0; 
+  // Время заданное программой         
+  String program_time = "";
+  // Текущая температура в печи                  
+  unsigned int actual_temperature = 0; 
+  // Обратный отсчёт от старта программы          
+  unsigned long _timer = 0;  /* min */ 
+  // Работает ли печь
+  bool isHeating;
+  /*                                    Ограничения                                     */
+  // Максимальная температура нагрева печи       
+  unsigned int _maxTemperature;  /* C */
+  // Максимальное время программы 
+  unsigned int _maxTime;   /* min */   
+
+  /*                                Дополнительные параметры                            */
   // Временной интервал
   long _timeInterval;  // ms
-  // Обратный отсчёт от старта программы
-  unsigned long _timer = 0;  // min
   // Состояние печи в текущий момент
   InputStage _state; // STATE
   // Состояние прерывания программы
   bool _isPaused = false;
+
   //=====================================================================
 
 public:
@@ -44,24 +57,26 @@ public:
   //================СЕТТЕРЫ==============================================
   void setTimer(long time) { _timer = time; }
   
-  void setTemperature(long t) { temperature = t; }
-  void setTime(String t)      { time = t; }
+  void setTemperature(long t)   { program_temperature = t; }
+  void setTime(String t)        { program_time = t; }
+  void updateTemperature(int t) { actual_temperature = t; }
 
-  void startTemperatureSet() {_state  = InputStage(STAGE_TEMPERATURE);}
-  void startTimeSet()        {_state  = InputStage(STAGE_TIME);}
-  void startProgram()        {_state  = InputStage(STAGE_COUNTDOWN);}
-  void endProgram()          {_state  = InputStage(STAGE_END);}
+  void startTemperatureSet() { _state = InputStage(STAGE_TEMPERATURE); }
+  void startTimeSet()        { _state = InputStage(STAGE_TIME); }
+  void startProgram()        { _state = InputStage(STAGE_HEATING); }
+  void startCountdown()      { _state = InputStage(STAGE_COUNTDOWN); }
+  void endProgram()          { _state = InputStage(STAGE_END); }
   //=====================================================================
 
   //================ГЕТТЕРЫ==============================================
-  unsigned long getTimer() { return _timer; }
-  unsigned int getTemperature() {return temperature; }
-  String getTime() { return time; }
-  InputStage getCurrentState() { return _state; }
+  unsigned long getTimer()              { return _timer; }
+  unsigned int getTemperature()         { return program_temperature; }
+  unsigned int getActualTemperature()   { return actual_temperature; }
+  String getTime()                      { return program_time; }
+  InputStage getCurrentState()          { return _state; }
   //=====================================================================
 
   //================РАБОТА ПЕЧИ==========================================
-  
   void temperatureIncrease();
   void countdown();
   void temperatreLogic(); // increase / decrease

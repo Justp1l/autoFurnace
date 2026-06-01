@@ -12,7 +12,8 @@ const long INTERVAL = 1000;  // ms
 // Неблокирующий отсчёт времени
 unsigned long timeMillisPrevious = 0;
 unsigned long timeMillisCurrent = 0;
-
+// Значение, на которое повышается температура
+unsigned int TEMPERATURE_INCREASE = 100;
 // --------------------------------------------------------------------------------------------------------------
 
 // -------------------------------------------------НАСТРОЙКА----------------------------------------------------
@@ -34,7 +35,7 @@ void loop() {
   char customKey = customKeypad.getKey();  // записывем нажатый символ
 
   if (customKey) {
-    Serial.println("\"" + String(customKey) + "\" is pressed" + " Buffer is \"" + inputBuffer + "\"");
+    Serial.println("\"" + String(customKey) + "\" is pressed" + " Buffer is \"" + inputBuffer + "\" State is " + stateToString(furnace.getCurrentState()));
     //=============ВХОД В ЭКРАН НАСТРОЕК=============
     if (furnace.getCurrentState() == InputStage::STAGE_START_SCREEN) {
       lcd.clear();
@@ -49,7 +50,7 @@ void loop() {
     //=============ИЗМЕНЕНИЕ ВРЕМЕННОГО ИНТЕРВАЛА=============
     if (furnace.getCurrentState() != InputStage::STAGE_START_SCREEN && furnace.getCurrentState() != InputStage::STAGE_END) {
       if (customKey == '^') {
-        String settedTime = furnace.getTime();      // Установленное время для программы, в т.ч. буфер
+        String settedTime = furnace.getTime();  // Установленное время для программы, в т.ч. буфер
         Serial.println(settedTime + "- установленное ранее время");
         if (timeState == 1) {  // hr
           lcd.setCursor(13, 1);
@@ -105,10 +106,27 @@ void loop() {
       lcd.setCursor(0, 1);
       timeSetting(timeState, customKey);
     }
+
+    if (customKey == 'D') {
+      if (furnace.getCurrentState() == InputStage::STAGE_PAUSE) {
+        furnace.pause();
+        Serial.println("CONTINUE PROGRAM");
+        Serial.println(stateToString(furnace.getCurrentState()) + " Temp: " + furnace.getActualTemperature() + " Untill end: " + furnace.getTimer());
+      } else if (furnace.getCurrentState() == InputStage::STAGE_HEATING || furnace.getCurrentState() == InputStage::STAGE_COUNTDOWN) {
+        furnace.pause();
+        Serial.println("PAUSE PROGRAM");
+        Serial.println(stateToString(furnace.getCurrentState()) + " Temp: " + furnace.getActualTemperature() + " Untill end: " + furnace.getTimer());
+      }
+    }
   }
 
-  // Обратный отсчёт
+  // ------------------------TEMPERATURE INCREASE-----------------------------
+  if (furnace.getCurrentState() == InputStage::STAGE_HEATING) {
+    temperatureIncrease();
+  }
+  //--------------------------------------------------------------------------
 
+  // Обратный отсчёт
   if (furnace.getCurrentState() == InputStage::STAGE_COUNTDOWN) {
     lcd.setCursor(6, 1);
     long timer = furnace.getTimer();
@@ -125,9 +143,14 @@ void loop() {
       lcd.print(transferToHours(String(timer)));
     }
     furnace.setTimer(timer);
+    if (timer == 0) {
+      furnace.endProgram();
+    }
   }
 }
+
 //--------------------------------------------------------------------------------------------------------------
+
 String switcher(char customKey) {
   inputBuffer += customKey;
   return inputBuffer;
@@ -136,7 +159,7 @@ String switcher(char customKey) {
 void displayTime(int timeState, char customKey) {
   switch (timeState) {
     case 0:  // min
-        furnace.setTime(inputBuffer);
+      furnace.setTime(inputBuffer);
       if (inputBuffer.toInt() < MAX_TIME) {
         lcd.print(furnace.getTime());
       } else {
@@ -178,7 +201,7 @@ void timeSetting(int timeState, char key) {
     // ПУСТО
     case 'D':
       inputBuffer = "";
-      furnace.setTime("");  //TODO!!!
+      furnace.setTime("");
       hrCursorColumn = 4;
       lcd.setCursor(0, 1);
       if (timeState == 0) {
@@ -238,4 +261,29 @@ void temperatureSetting(unsigned int temperature, char key) {
         lcd.print(temperature);
       }
   }
+}
+
+void temperatureIncrease() {
+  unsigned int setted_temperature = furnace.getTemperature();
+  unsigned int actual_temperature = furnace.getActualTemperature();
+
+  timeMillisCurrent = millis();
+
+  if (actual_temperature <= setted_temperature - TEMPERATURE_INCREASE) {
+    if (timeMillisCurrent - timeMillisPrevious >= INTERVAL) {
+      actual_temperature += TEMPERATURE_INCREASE;
+      timeMillisPrevious = timeMillisCurrent;
+    }
+  } else if (actual_temperature < setted_temperature) {
+    unsigned int smth = ((setted_temperature - actual_temperature) * INTERVAL / TEMPERATURE_INCREASE);
+    Serial.println("Starts in " + String(smth) + " ms");
+    if (timeMillisCurrent - timeMillisPrevious >= (setted_temperature - actual_temperature) * INTERVAL / TEMPERATURE_INCREASE) {
+      actual_temperature += setted_temperature - actual_temperature;
+      timeMillisPrevious = timeMillisCurrent;
+      furnace.startCountdown();
+    }
+  }
+  furnace.updateTemperature(actual_temperature);
+  lcd.setCursor(6, 0);
+  lcd.print(actual_temperature);
 }

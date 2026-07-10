@@ -1,6 +1,8 @@
+#include "WString.h"
 #pragma once
 #include "Arduino.h"
 #include "params.h"
+#include "ArduinoJson.h"
 
 //-------------------ПАРАМЕТРЫ ДАТЧИКОВ И УСТРОЙСТВ В PARAMS.H----------------------------------------
 /* 
@@ -9,6 +11,7 @@
   ----->КЛАВИАТУРА МАТРИЧНАЯ 4x4 <-----
   ------------->ESP32<-----------------
 */
+extern void prepareLCD();
 //----------------------------------------------------------------------------------------------------
 
 //-------------------ОБРАБОТКА ВВОДА-----------------------------------
@@ -23,6 +26,9 @@ extern String inputBuffer;
 extern String transferToMinutes(String hours);
 // Перевод минут в часы
 extern String transferToHours(String minutes);
+// Перевод для общения с ESP32:
+// Время с начала работы программы
+extern String timeFromStart(unsigned long ms);
 // ПОД ДОРАБОТКУ ИЛИ НА УДАЛЕНИЕ
 extern unsigned long transferToMillis(unsigned int time);
 //---------------------------------------------------------------------

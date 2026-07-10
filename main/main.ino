@@ -1,6 +1,11 @@
+#pragma once
 #include "Furnace.h"
 
-Furnace furnace;  // Стандартная печь
+// № печи
+int furnaceId = 1;
+
+Furnace furnace(1);
+
 
 // ------------------------------ПАРАМЕТРЫ ПЕЧИ------------------------------------------------------------------
 // Максимальная температура нагрева печи
@@ -14,6 +19,21 @@ unsigned long timeMillisPrevious = 0;
 unsigned long timeMillisCurrent = 0;
 // Значение, на которое повышается температура
 unsigned int TEMPERATURE_INCREASE = 100;
+// Пороговое значение для передачи температуры на ЕSP32
+unsigned int temperature_treshold_increase = 200;
+unsigned int temperature_treshold = temperature_treshold_increase;
+// Временной интервал отправки данных на ЕSP32
+const long SENDING_INTERVAL = 5000;
+// Временной интервал обновления температуры
+const long TEMPERATURE_UPDATE_INTERVAL = 2500;
+// Последнее обновление температуры
+long previousTemperatureJumpAt = 0;
+// Переменные для обратного отсчёта на 5 минут
+unsigned long currentMillisSendingInterval = 0;
+unsigned long previousMillisSendingInterval = 0;
+
+// UART передача данных для ESP
+SoftwareSerial espSerial(12, 13);
 // --------------------------------------------------------------------------------------------------------------
 
 // -------------------------------------------------НАСТРОЙКА----------------------------------------------------
@@ -24,31 +44,38 @@ void setup() {
   //display = timeInterval[timeState];  // выставляем начальное обозначение времени
   lcd.init();
   lcd.backlight();  // Включаем подсветку дисплея
-  lcd.print("Enter parametrs");
-  lcd.setCursor(2, 1);
-  lcd.print("(temp, time)");
+
+  espSerial.begin(9600);
+  // ESP32
+  Serial.println(timeFromStart(millis()) + ":" + String(furnaceId) + ":" + "Turn on");
+
+  espSerial.println(String(furnaceId) + ",Turn_On");
 }
 // --------------------------------------------------------------------------------------------------------------
 
 //-------------------------------ОБРАБОТКА ДЕЙСТВИЙ--------------------------------------------------------------
 void loop() {
+  if (furnace.getCurrentState() == InputStage::STAGE_START_SCREEN & !furnace.startScreenIsReady()) {
+    lcd.clear();
+    lcd.print("Enter parametrs");
+    lcd.setCursor(2, 1);
+    lcd.print("(temp, time)");
+    furnace.setStartScreen(true);
+  }
   char customKey = customKeypad.getKey();  // записывем нажатый символ
 
   if (customKey) {
     Serial.println("\"" + String(customKey) + "\" is pressed" + " Buffer is \"" + inputBuffer + "\" State is " + stateToString(furnace.getCurrentState()));
     //=============ВХОД В ЭКРАН НАСТРОЕК=============
     if (furnace.getCurrentState() == InputStage::STAGE_START_SCREEN) {
-      lcd.clear();
-      lcd.setCursor(14, 0);
-      lcd.write(0);
-      lcd.print("C");
-      lcd.setCursor(13, 1);
-      lcd.print(TIME_INTERVALS[timeState]);  // min/hr в зависимости от установленного интервала
+      prepareLCD();
       furnace.startTemperatureSet();
+      // ESP32
+      espSerial.println(String(furnaceId) + ",Temperature_SET");
       Serial.print("temperature stage setted successfully");
     }
     //=============ИЗМЕНЕНИЕ ВРЕМЕННОГО ИНТЕРВАЛА=============
-    if (furnace.getCurrentState() != InputStage::STAGE_START_SCREEN && furnace.getCurrentState() != InputStage::STAGE_END) {
+    if (furnace.getCurrentState() != InputStage::STAGE_START_SCREEN) {
       if (customKey == '^') {
         String settedTime = furnace.getTime();  // Установленное время для программы, в т.ч. буфер
         Serial.println(settedTime + "- установленное ранее время");
@@ -111,11 +138,11 @@ void loop() {
       if (furnace.getCurrentState() == InputStage::STAGE_PAUSE) {
         furnace.pause();
         Serial.println("CONTINUE PROGRAM");
-        Serial.println(stateToString(furnace.getCurrentState()) + " Temp: " + furnace.getActualTemperature() + " Untill end: " + furnace.getTimer());
       } else if (furnace.getCurrentState() == InputStage::STAGE_HEATING || furnace.getCurrentState() == InputStage::STAGE_COUNTDOWN) {
         furnace.pause();
         Serial.println("PAUSE PROGRAM");
-        Serial.println(stateToString(furnace.getCurrentState()) + " Temp: " + furnace.getActualTemperature() + " Untill end: " + furnace.getTimer());
+        //ESP32
+        espSerial.println(String(furnaceId) + "," + stateOf(furnace.getCurrentState()) + "," + String(furnace.getActualTemperature()) + "," + String(furnace.getTemperature()) + "," + String(furnace.getTimer()) + "," + furnace.getTime());
       }
     }
   }
@@ -123,29 +150,25 @@ void loop() {
   // ------------------------TEMPERATURE INCREASE-----------------------------
   if (furnace.getCurrentState() == InputStage::STAGE_HEATING) {
     temperatureIncrease();
+    currentMillisSendingInterval = millis();
+    if (currentMillisSendingInterval - previousMillisSendingInterval >= SENDING_INTERVAL) {
+      previousMillisSendingInterval = currentMillisSendingInterval;
+      espSerial.println(String(furnaceId) + "," + stateOf(furnace.getCurrentState()) + "," + String(furnace.getActualTemperature()) + "," + String(furnace.getTemperature()));
+    }
   }
   //--------------------------------------------------------------------------
 
   // Обратный отсчёт
   if (furnace.getCurrentState() == InputStage::STAGE_COUNTDOWN) {
-    lcd.setCursor(6, 1);
-    long timer = furnace.getTimer();
-    timeMillisCurrent = millis();
-    if (timer > 0) {
-      if (timeMillisCurrent - timeMillisPrevious >= INTERVAL) {
-        timer--;
-        timeMillisPrevious = timeMillisCurrent;
-      }
-    }
-    if ((int)furnace.getCurrentState() == 0) {
-      lcd.print(String(timer) + "   ");
-    } else {
-      lcd.print(transferToHours(String(timer)));
-    }
-    furnace.setTimer(timer);
-    if (timer == 0) {
-      furnace.endProgram();
-    }
+    countdown();
+  }
+
+  if (espSerial.available() > 0) {
+    Serial.print("From ESP: ");
+    String data = espSerial.readStringUntil('\n');
+    Serial.println(data);
+    furnace.parseEspLine(data);
+    // Serial.println(data);
   }
 }
 
@@ -219,6 +242,8 @@ void timeSetting(int timeState, char key) {
           furnace.setTimer(transferToMinutes(inputBuffer).toInt());
         }
         Serial.println("Timer was setted at " + String(furnace.getTimer()));
+        //ESP32
+        // ?? идёт ли вообще ??
         furnace.startProgram();
         break;
         default:
@@ -244,10 +269,15 @@ void temperatureSetting(unsigned int temperature, char key) {
       break;
     case 'E':
       Serial.println("Temp is " + String(furnace.getTemperature()));
+      // ESP32
+      espSerial.println(String(furnaceId) + "," + stateOf(furnace.getCurrentState()) + ":" + String(furnace.getTemperature()));
       inputBuffer = "";
       lcd.setCursor(0, 1);
       lcd.print("0");
       furnace.startTimeSet();
+      //ESP32
+      espSerial.println(String(furnaceId) + "," + stateOf(furnace.getCurrentState()));
+
       break;
     default:
       if (temperature >= MAX_TEMPERATURE) {  // Если значение больше, то оно стирается и на его месте появляется "0     "
@@ -274,16 +304,77 @@ void temperatureIncrease() {
       actual_temperature += TEMPERATURE_INCREASE;
       timeMillisPrevious = timeMillisCurrent;
     }
-  } else if (actual_temperature < setted_temperature) {
-    unsigned int smth = ((setted_temperature - actual_temperature) * INTERVAL / TEMPERATURE_INCREASE);
-    Serial.println("Starts in " + String(smth) + " ms");
+  } else if (actual_temperature <= setted_temperature) {
     if (timeMillisCurrent - timeMillisPrevious >= (setted_temperature - actual_temperature) * INTERVAL / TEMPERATURE_INCREASE) {
+      unsigned int smth = ((setted_temperature - actual_temperature) * INTERVAL / TEMPERATURE_INCREASE);
+      Serial.println("Starts in " + String(smth) + " ms");
       actual_temperature += setted_temperature - actual_temperature;
       timeMillisPrevious = timeMillisCurrent;
+      //ESP32
+      Serial.println(String(furnaceId) + "," + stateOf(furnace.getCurrentState()) + "," + actual_temperature + "," + setted_temperature);
+      espSerial.println(String(furnaceId) + "," + stateOf(furnace.getCurrentState()) + "," + actual_temperature + "," + setted_temperature);
       furnace.startCountdown();
     }
   }
   furnace.updateTemperature(actual_temperature);
   lcd.setCursor(6, 0);
   lcd.print(actual_temperature);
+
+  if (actual_temperature >= temperature_treshold) {
+    //ESP32
+    Serial.println(String(furnaceId) + "," + stateOf(furnace.getCurrentState()) + "," + actual_temperature + "," + setted_temperature);
+    espSerial.println(String(furnaceId) + "," + stateOf(furnace.getCurrentState()) + "," + actual_temperature + "," + setted_temperature);
+    temperature_treshold += temperature_treshold_increase;
+  }
+}
+
+void countdown() {
+
+  long timer = furnace.getTimer();
+  timeMillisCurrent = millis();
+
+  if (timer == 0) {
+    furnace.endProgram();
+    return;
+  }
+
+  bool isTimerChanged = false;
+
+  if (timeMillisCurrent - timeMillisPrevious >= INTERVAL) {
+    timeMillisPrevious = timeMillisCurrent;
+    timer--;
+    furnace.setTimer(timer);
+    isTimerChanged = true;
+    if (timer == 0) {
+      furnace.endProgram();
+    }
+  }
+
+  if (isTimerChanged) {
+    lcd.setCursor(6, 1);
+    if ((int)furnace.getCurrentState() == 0) {
+      lcd.print(String(timer) + "   ");
+    } else {
+      lcd.print(transferToHours(String(timer)));
+    }
+  }
+
+  if (timeMillisCurrent - previousMillisSendingInterval >= SENDING_INTERVAL) {
+    previousMillisSendingInterval = timeMillisCurrent;
+    //ESP32
+    espSerial.println(String(furnaceId) + "," + stateOf(furnace.getCurrentState()) + "," + furnace.getActualTemperature() + "," + furnace.getTemperature() + "," + furnace.getTimer() + "," + furnace.getTime());
+  } else if (timeMillisCurrent - previousTemperatureJumpAt >= TEMPERATURE_UPDATE_INTERVAL) {
+      previousTemperatureJumpAt = timeMillisCurrent;
+      unsigned int c_temperature = furnace.getActualTemperature();
+      unsigned int new_temp = temperatureJump(c_temperature);
+      furnace.updateTemperature(new_temp);
+      lcd.setCursor(6, 0);
+      lcd.print(String(new_temp) + "   ");
+  }
+}
+
+unsigned int temperatureJump(unsigned int t) {
+  int sign = (random(0, 2) == 1) ? 1 : -1;
+  int diff = random(0,8);
+  return t + (diff * sign);
 }

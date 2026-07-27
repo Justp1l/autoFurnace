@@ -158,6 +158,7 @@ void loop() {
     1. id : SomeStage
     2. id : State : темп. печи / прог. темп , текущий отсчёт / время вып. прогр. !!! в State может быть пауза
     3. id : State : темп. печи / прог. темп 
+<<<<<<< HEAD
     4. 
     
     TODO:
@@ -173,6 +174,8 @@ void loop() {
         - Опционально: id программы (можно вернуть из оригинальной db)
 
     2. Мисскоммуникация ардуино и ESP, в ардуинке много ненужных выводов 
+=======
+>>>>>>> 229535a (Added Readme.md)
   */
   if (SerialESP32.available()) {
     String data = SerialESP32.readStringUntil('\n');
